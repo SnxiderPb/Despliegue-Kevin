@@ -13,8 +13,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  validate:
-    name: Validar migraciones en PostgreSQL temporal
+  unit-tests:
+    name: 1 - Pruebas unitarias
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+      - name: Ejecutar pruebas unitarias
+        run: npm run test:unit
+
+  migration-validation:
+    name: 2 - Migraciones e integración PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -48,5 +65,46 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci --no-audit --no-fund
-      - name: Aplicar esquema y validar integración
-        run: npm test
+      - name: Comprobar conexión a PostgreSQL
+        run: pg_isready -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
+      - name: Aplicar esquema y migración de propietarios; validar API
+        run: npm run test:integration
+
+  build:
+    name: 3 - Build y validación Docker
+    needs:
+      - unit-tests
+      - migration-validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+      - name: Construir frontend
+        run: npm run build
+      - name: Validar Compose para demo en AWS
+        run: docker compose --env-file .env.example --file docker-compose.aws-demo.yml config --quiet
+      - name: Construir imagen Docker
+        run: docker build --tag despliegue-kevin:scheduled-migrations .
+
+  finish:
+    name: 4 - Pipeline finalizado
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publicar resumen final
+        run: |
+          {
+            echo "## Pipeline de migraciones: completado"
+            echo "- Pruebas unitarias: aprobadas"
+            echo "- Migraciones e integración PostgreSQL temporal: aprobadas"
+            echo "- Build y validación Docker: aprobados"
+            echo "- Base de datos de producción: no modificada"
+          } >> "$GITHUB_STEP_SUMMARY"

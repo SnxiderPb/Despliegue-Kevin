@@ -8,7 +8,9 @@
   "scripts": {
     "start": "node backend/server.js",
     "build": "node backend/build-frontend.js",
-    "test": "node --test --test-reporter=spec"
+    "test": "node --test --test-reporter=spec",
+    "test:unit": "node --test --test-reporter=spec test/account-validation.test.js test/checklist-progress.test.js test/project-validation.test.js test/site-integration.test.js",
+    "test:integration": "node --test --test-reporter=spec test/projects-api.integration.test.js"
   },
   "dependencies": {
     "bcryptjs": "2.4.3",

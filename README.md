@@ -72,9 +72,12 @@ integración**. [Ver ejecuciones](https://github.com/SnxiderPb/Despliegue-Kevin/
 
 El workflow [03 - Migraciones programadas](./.github/workflows/03-scheduled-migrations.yml)
 valida cada domingo a las 03:00, hora de Bogotá, y también se puede iniciar
-manualmente desde **Actions**. Aplica el esquema y ejecuta las pruebas contra
-un PostgreSQL temporal que GitHub elimina al terminar; no se conecta a AWS ni
-modifica la base de datos de producción.
+manualmente desde **Actions → 03 - Migraciones programadas → Run workflow**.
+El diagrama tiene cuatro etapas: pruebas unitarias y migraciones/integración
+corren en paralelo; cuando ambas pasan, construye el frontend y la imagen
+Docker; al final publica un resumen. La migración se prueba en un PostgreSQL
+temporal que GitHub elimina al terminar: no se conecta a AWS ni modifica la
+base de datos de producción.
 
 Para ejecutar las pruebas unitarias e integración localmente (Node.js 22+):
 
