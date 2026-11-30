@@ -1,6 +1,7 @@
 # Despliegue-Kevin
 
 [![CI: pruebas](https://github.com/SnxiderPb/Despliegue-Kevin/actions/workflows/ci.yml/badge.svg)](https://github.com/SnxiderPb/Despliegue-Kevin/actions/workflows/ci.yml)
+[![Migraciones programadas](https://github.com/SnxiderPb/Despliegue-Kevin/actions/workflows/03-scheduled-migrations.yml/badge.svg)](https://github.com/SnxiderPb/Despliegue-Kevin/actions/workflows/03-scheduled-migrations.yml)
 
 Guía de despliegue con un CRUD de proyectos protegido por login, una API
 Node.js/Express y PostgreSQL.
@@ -68,6 +69,12 @@ Docker.
 En GitHub, cada push y Pull Request ejecuta estos pasos; los nombres de cada
 prueba y su resultado aparecen en el paso **Ejecutar pruebas unitarias e
 integración**. [Ver ejecuciones](https://github.com/SnxiderPb/Despliegue-Kevin/actions).
+
+El workflow [03 - Migraciones programadas](./.github/workflows/03-scheduled-migrations.yml)
+valida cada domingo a las 03:00, hora de Bogotá, y también se puede iniciar
+manualmente desde **Actions**. Aplica el esquema y ejecuta las pruebas contra
+un PostgreSQL temporal que GitHub elimina al terminar; no se conecta a AWS ni
+modifica la base de datos de producción.
 
 Para ejecutar las pruebas unitarias e integración localmente (Node.js 22+):
 
