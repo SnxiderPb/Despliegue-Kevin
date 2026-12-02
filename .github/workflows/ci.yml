@@ -7,8 +7,9 @@ on:
 
 jobs:
   test:
-    name: Pruebas unitarias e integración con PostgreSQL
+    name: Backend Flask, migraciones y frontend
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -30,16 +31,35 @@ jobs:
       DB_USER: postgres
       DB_PASSWORD: postgres
       DB_SSL: "false"
+      JWT_SECRET: integration-test-secret-with-at-least-32-characters
+      ADMIN_EMAIL: admin@example.test
+      ADMIN_PASSWORD: integration-admin-password
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
-      - name: Configurar Node.js
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Instalar dependencias Python
+        run: python -m pip install -r requirements-dev.txt
+      - name: Ejecutar pruebas de API Flask
+        run: python -m pytest -q -m "not migrations"
+      - name: Aplicar migraciones Flask
+        run: flask --app backend.app:create_app db upgrade
+      - name: Confirmar revisión aplicada
+        run: flask --app backend.app:create_app db current
+      - name: Validar esquema PostgreSQL
+        run: python -m pytest -q -m migrations
+      - name: Configurar Node.js para frontend
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Instalar dependencias
-        run: npm ci --no-audit --no-fund
-      - name: Ejecutar pruebas unitarias e integración
+      - name: Ejecutar pruebas del frontend
         run: npm test
       - name: Construir sitio estático para Vercel
         run: npm run build

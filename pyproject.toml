@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+testpaths = ["test_python"]
+markers = [
+  "migrations: requires a PostgreSQL test database with Flask-Migrate applied",
+]

@@ -4,11 +4,13 @@
 [![Migraciones programadas](https://github.com/SnxiderPb/Despliegue-Kevin/actions/workflows/03-scheduled-migrations.yml/badge.svg)](https://github.com/SnxiderPb/Despliegue-Kevin/actions/workflows/03-scheduled-migrations.yml)
 
 Guía de despliegue con un CRUD de proyectos protegido por login, una API
-Node.js/Express y PostgreSQL.
+Python/Flask y PostgreSQL. El frontend permanece estático y se construye con
+Node.js; Flask sirve las páginas y la API en el contenedor.
 
 ## Requisitos
 
 - Node.js 22 o superior.
+- Python 3.12 para ejecutar Flask localmente.
 - Docker Desktop con Docker Compose.
 
 ## Ejecutar localmente con Docker
@@ -42,8 +44,32 @@ Abre `http://localhost:3000/Proyectos.Html`. Puedes crear una cuenta pública,
 pero esta recibe el rol **Usuario** y solo ve sus propios proyectos. Inicia
 sesión con `ADMIN_EMAIL` y `ADMIN_PASSWORD` de `.env` para administrar cuentas.
 El administrador inicial no se puede borrar, desactivar ni degradar desde la
-API. El sistema crea las tablas al arrancar; los datos persisten en un volumen
-de Docker. Borrar un usuario también borra sus proyectos.
+API. El contenedor aplica `flask db upgrade` al arrancar y crea la cuenta
+administradora si aún no existe. Los datos persisten en un volumen de Docker;
+borrar un usuario también borra sus proyectos.
+
+## Migraciones de PostgreSQL con Flask-Migrate
+
+Las migraciones versionadas están en `backend/migrations/versions/`. La
+migración inicial reconoce el esquema existente y agrega solo lo que falta;
+antes de asignar proyectos antiguos sin dueño exige encontrar un administrador
+activo. Su reversión está bloqueada intencionalmente para no borrar datos. Al
+iniciar una imagen en EC2, el entrypoint también aplica las migraciones a la
+base configurada; verifica el respaldo antes de desplegar allí.
+
+Para crear una migración nueva después de modificar los modelos:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+flask --app backend.app:create_app db migrate -m "describe el cambio"
+flask --app backend.app:create_app db upgrade
+```
+
+Revisa el archivo generado y pruébalo primero con la base temporal de pruebas.
+En AWS, no ejecutes estos comandos contra producción a ciegas: haz una copia
+verificada antes, y despliega una nueva imagen después de validar la migración.
 
 La API ofrece:
 
@@ -61,38 +87,50 @@ una cuenta. El inicio de sesión y el registro están limitados por IP.
 
 ## Pruebas y pipeline
 
-Las pruebas unitarias validan los datos del CRUD. Las de integración arrancan la
-API contra un PostgreSQL real y comprueban login y operaciones de crear, listar,
-actualizar y borrar. El pipeline de **Actions** también construye la imagen
-Docker.
+Las pruebas Flask ejercitan las rutas, autenticación, permisos y CRUD. GitHub
+Actions ejecuta `flask db upgrade` sobre un PostgreSQL temporal, verifica la
+revisión de Alembic y construye el frontend y la imagen Docker del backend.
 
 En GitHub, cada push y Pull Request ejecuta estos pasos; los nombres de cada
-prueba y su resultado aparecen en el paso **Ejecutar pruebas unitarias e
-integración**. [Ver ejecuciones](https://github.com/SnxiderPb/Despliegue-Kevin/actions).
+prueba y su resultado aparecen en el paso **Ejecutar pruebas de API Flask**.
+[Ver ejecuciones](https://github.com/SnxiderPb/Despliegue-Kevin/actions).
 
 El workflow [03 - Migraciones programadas](./.github/workflows/03-scheduled-migrations.yml)
 valida cada domingo a las 03:00, hora de Bogotá, y también se puede iniciar
 manualmente desde **Actions → 03 - Migraciones programadas → Run workflow**.
-El diagrama tiene cuatro etapas: pruebas unitarias y migraciones/integración
-corren en paralelo; cuando ambas pasan, construye el frontend y la imagen
-Docker; al final publica un resumen. La migración se prueba en un PostgreSQL
-temporal que GitHub elimina al terminar: no se conecta a AWS ni modifica la
-base de datos de producción.
+El diagrama tiene cuatro etapas: pruebas Flask y migraciones corren en paralelo;
+cuando ambas pasan, construye el frontend y la imagen Docker; al final publica
+un resumen. La migración se prueba en un PostgreSQL temporal que GitHub elimina
+al terminar: no se conecta a AWS ni modifica la base de datos de producción.
 
-Para ejecutar las pruebas unitarias e integración localmente (Node.js 22+):
+Para ejecutar las pruebas del backend localmente en Windows, crea primero
+`.env` a partir de `.env.example`, inicia Docker Desktop y ejecuta:
 
 ```powershell
-npm install
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
 docker compose --profile test up -d test-database
+$env:DB_HOST = "localhost"
 $env:DB_PORT = "5433"
+$env:DB_NAME = "despliegue_test"
+$env:DB_USER = "postgres"
+$env:DB_PASSWORD = "postgres"
+$env:DB_SSL = "false"
+$env:JWT_SECRET = "integration-test-secret-with-at-least-32-characters"
+$env:ADMIN_EMAIL = "admin@example.test"
+$env:ADMIN_PASSWORD = "integration-admin-password"
+flask --app backend.app:create_app db upgrade
+python -m pytest -q
 npm test
 if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas." }
-Remove-Item Env:DB_PORT
+Remove-Item Env:DB_HOST,Env:DB_PORT,Env:DB_NAME,Env:DB_USER,Env:DB_PASSWORD,Env:DB_SSL,Env:JWT_SECRET,Env:ADMIN_EMAIL,Env:ADMIN_PASSWORD
 docker compose --profile test stop test-database
 ```
 
-La base de pruebas se llama `despliegue_test`; la prueba de integración rechaza
-ejecutarse si el nombre configurado no termina en `_test`.
+La migración de la base se prueba únicamente si `DB_NAME` termina en `_test`;
+el código de prueba rechaza ejecutar las comprobaciones migratorias sobre una
+base con otro nombre.
 
 ## Publicar el frontend en Vercel
 

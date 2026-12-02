@@ -14,24 +14,27 @@ concurrency:
 
 jobs:
   unit-tests:
-    name: 1 - Pruebas unitarias
+    name: 1 - Pruebas del backend Flask
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
+      - name: Configurar Python
+        uses: actions/setup-python@v5
         with:
-          node-version: 22
-          cache: npm
-      - name: Instalar dependencias
-        run: npm ci --no-audit --no-fund
-      - name: Ejecutar pruebas unitarias
-        run: npm run test:unit
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Instalar dependencias Python
+        run: python -m pip install -r requirements-dev.txt
+      - name: Ejecutar pruebas de API y validación
+        run: python -m pytest -q -m "not migrations"
 
   migration-validation:
-    name: 2 - Migraciones e integración PostgreSQL
+    name: 2 - Migraciones Flask y PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -55,23 +58,33 @@ jobs:
       DB_USER: postgres
       DB_PASSWORD: postgres
       DB_SSL: "false"
+      JWT_SECRET: integration-test-secret-with-at-least-32-characters
+      ADMIN_EMAIL: admin@example.test
+      ADMIN_PASSWORD: integration-admin-password
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
+      - name: Configurar Python
+        uses: actions/setup-python@v5
         with:
-          node-version: 22
-          cache: npm
-      - name: Instalar dependencias
-        run: npm ci --no-audit --no-fund
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Instalar dependencias Python
+        run: python -m pip install -r requirements-dev.txt
       - name: Comprobar conexión a PostgreSQL
         run: pg_isready -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
-      - name: Aplicar esquema y migración de propietarios; validar API
-        run: npm run test:integration
+      - name: Aplicar migraciones de Flask
+        run: flask --app backend.app:create_app db upgrade
+      - name: Confirmar revisión aplicada
+        run: flask --app backend.app:create_app db current
+      - name: Validar esquema migrado de PostgreSQL
+        run: python -m pytest -q -m migrations
 
   build:
-    name: 3 - Build y validación Docker
+    name: 3 - Build frontend y Docker con backend Flask
     needs:
       - unit-tests
       - migration-validation
@@ -80,13 +93,10 @@ jobs:
     steps:
       - name: Descargar código
         uses: actions/checkout@v4
-      - name: Configurar Node.js
+      - name: Configurar Node.js para frontend
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - name: Instalar dependencias
-        run: npm ci --no-audit --no-fund
       - name: Construir frontend
         run: npm run build
       - name: Validar Compose para demo en AWS
@@ -104,7 +114,7 @@ jobs:
           {
             echo "## Pipeline de migraciones: completado"
             echo "- Pruebas unitarias: aprobadas"
-            echo "- Migraciones e integración PostgreSQL temporal: aprobadas"
+            echo "- Flask-Migrate en PostgreSQL temporal: aplicado"
             echo "- Build y validación Docker: aprobados"
-            echo "- Base de datos de producción: no modificada"
+            echo "- PostgreSQL de producción: no modificado"
           } >> "$GITHUB_STEP_SUMMARY"
